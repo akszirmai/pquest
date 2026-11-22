@@ -15,7 +15,7 @@ release date:
 The document contains the decisions made during the developemnt process and the various -- mostly language-related -- pitfalls and tricks.
 
 
-== Tricks
+== Python programming style, warnings
 
 
 === Language glitches and false alarms by the Python lintner
@@ -49,19 +49,20 @@ This is done by creating a `pyrightconfig.json` file in the root of the project,
 from constants import SCREEN_WIDTH
 ----
 
-The language server marked it as an error, since the project root is the `pquest` directory and not the `pquest/src` where all source files really reside. Consequently, if the main program were imported, or used as a library, contrary to using it as a standalonne program, then Python would not find the `contstants` module, because it is not in the project root. +
-*Solution:* There are multiple possiblities, but the standard approach is to instruct Python to regard the `src` directory as the package root. This can be achieved if an empty file with the name `\_\_init\_\_.py` is saved in the `src` directory. If Python finds such a file, then it will regard the `src` directory as a module named `src`. Afterwards, the inputs should be modified as:
+The language server marked it as an error, since the project root is the `pquest` directory and not the `pquest/src` where all source files really reside. Consequently, if the main program were imported, or used as a library, contrary to using it as a standalone program, then Python would not find the `constants` module, because it is not in the project root. +
+*Solution:* There are multiple possibilities, but the standard approach is to instruct Python to regard the `src` directory as the package root. This can be achieved if an empty file with the name `\_\_init\_\_.py` is saved in the `src` directory. If Python finds such a file, then it will regard the `src` directory as a module named `src`. Afterwards, the inputs should be modified as:
 
 [source,python]
 ----
 from src.constants import SCREEN_WIDTH
 ----
 
-Finally, it alters the way how the proram is run to: +
+Finally, it alters the way how the program is run to: +
 ----
 `uv run python -m src.main`
 ----
 
+== Python language constructs
 
 === Exception handling
 
@@ -118,7 +119,7 @@ if not obj.is_valid:
 ----
 
 *Option 3 (Use a Factory to create the object and it may have a return value)* +
-In this case, the constructor is not directly called in the external caller function. Instead a Factory method is called which may return `None` if the initiation failed.
+In this case, the constructor is not directly called in the external caller function. Instead, a Factory method is called which may return `None` if the initiation failed.
 
 [source,python]
 ----
@@ -144,11 +145,13 @@ if obj is None:
     <do whatever is needed if creation fails>
 ----
 
-=== Documentation and other scripts
+== Documentation and other scripts
+
+=== Accessing files
 
 ==== Sensitivity of shell scripts to relative paths
 
-Several scripts were created to easy repetitive every day tasks such as compiling documentation. These scripts call python programmes to convert requirement lists into formatted Asciidoc tables, `plantuml` to generate various diagrams and `asciidoctor-pdf` to render the documents. Meanwhile, the scrips may move generated files into the `docs/generated/` directory to easily exclude them from the `.git` inventory. To have a uniform approach, these scripts were transfered to the project root. what led to a practical problem. At some steps of the scripts, the acting programmes did not see some of their inputs, since a relative path was used before.
+Several scripts were created to easy repetitive every day tasks such as compiling documentation. These scripts call python programmes to convert requirement lists into formatted AsciiDoc tables, `plantuml` to generate various diagrams and `asciidoctor-pdf` to render the documents. Meanwhile, the scrips may move generated files into the `docs/generated/` directory to easily exclude them from the `.git` inventory. To have a uniform approach, these scripts were transfered to the project root. what led to a practical problem. At some steps of the scripts, the acting programmes did not see some of their inputs, since a relative path was used before.
 
 *Solution:* Within the script an absolute path to the project root was defined.
 
@@ -186,6 +189,8 @@ The above example, shows another directive: `-a pdf-themesdir="$PPATH"/docs/` in
 PDF_PATH="$PPATH"/docs/design/generated/PQU_requirements.pdf
 explorer.exe "$(wslpath -w "$PDF_PATH")"
 ----
+
+=== AsciiDoc document editor
 
 ==== Enabling mathematical formulas in AsciiDoc documents
 
@@ -227,14 +232,97 @@ CMAKE_POLICY_VERSION_MINIMUM=3.5
 gem install asciidoctor-mathematical
 ----
 
-Finally the complilation of a simple test.adoc document is:
+Finally the compilation of a simple test.adoc document is:
 
 ----
 asciidoctor-pdf -r asciidoctor-mathematical your-doc.adoc
 ----
 
-Within the complex script of compiling asciidoc documents, I needed to switch to absolute paths and now the compilation command is the following:
+Within the complex script of compiling AsciiDoc documents, I needed to switch to absolute paths and now the compilation command is the following:
 
 ----
 asciidoctor-pdf -r asciidoctor-mathematical -B "$(realpath "$DOCPATH")" -a imagesoutdir="$(realpath "$DOCPATH")" -a pdf-themesdir="$PPATH"/docs/ -a pdf-theme=PQU_pdf_doc_theme.yml "$DOCPATH"/PQU_sys_design.adoc
+----
+
+== Git
+
+=== Resolving GIT conflicts
+
+During the first branching of the project a mistake was made: after the branching, two `.jsonl` log files which are generated by the program was removed from the `git` repository, but only in the branch `load_loc`, while remained in the repository in the main branch. Although `*.jsonl` was added to the `.gitignore` file, due to the already committed log files, the subsequent commits did not remove them. As a result, during the merge, the following error message was generated:
+
+----
+CONFLICT (modify/delete):
+game_events.jsonl deleted in load_loc
+and modified in HEAD.
+
+Version HEAD of game_events.jsonl left in tree.
+----
+
+This, and other CONFLICT messages cause the suspension of the `git merge` operation, and the new commit is not yet created. This can be checked by the `git status` command, which displays several uncommitted files, which have already placed been into the staging area. `Git status` therefore lists two groups of files: the ones without conflicts are in the group of "Changes to be committed", and the ones with conflicts, in the group of "Unmerged paths".
+Before taking any action, a safety repository branch was created by:
+
+----
+git branch backup_before_merge
+----
+
+The generated `.jsonl` logfile is not needed in the repository, therefore it should be to removed from it by the command
+
+----
+git rm --cached game_events.jsonl
+----
+
+Here, the `--cached` switch keeps the file in the directory, while deleting it from the repository. By this, the simple conflicts were resolved.
+
+During the development some files (`location.py` and `main.py`) were modified in both branches, what caused the second type of conflicts: clashing content. This is harder to resolve, since two files must be merged in an intelligent way. `Git` created a merged file, which contains lines from both conflicting files, and inserts special markers into this file where the conflicts occur, in the following way:
+
+----
+<<<<<<< HEAD
+<sorce lines only in the HEAD branch>
+=======
+<source lines only in the merged branch>
+>>>>>> <name of the merged banch>
+----
+
+Within a single file, there may be several such conflict blocks. The used `ZED` editor helps the process, since it colours the conflicting source line blocks to blue and green. After the necessary consolidation is done, the special markers mush be removed from the file. After this, `git` should be notified, that the given file is ready, by placing it into the staging area:
+
+----
+git add src/location.py
+----
+This conflict resoulution and adding the result to the staging should be made for each conflicted files, and then it is recommended to carry out a syntax check by:
+----
+python -m py_compile src/location.py
+python -m py_compile src/main.py
+----
+This makes all syntax checks, but does not try to run the module (which would actually lead to an error, since the modules are not designed for standalone execution).
+At this point `git status` should display no files in the "Unmerged path" section. When this holds,
+----
+git commit -m "Merge the two branches"
+----
+finalises the commit. At this point there may be logical errors within the code, therefore it should be run and tested. If needed, then the errors should be fixed and a new node should be created by:
+----
+git add .
+git commit -m "Fix issues after merging the branches"
+----
+At this point, the earlier created branches are still within the commit-tree. The merged branch `load_loc` can be deleted by:
+----
+git branch -d load_loc
+----
+While, the other created branch `backup_before_merge` may be kept for a few days (one or two commits), just to be on the safe side if anything needs to be restored.
+Finally, the remote repository needs updating:
+----
+git push origin main
+git push origin --delete load_loc
+----
+
+
+
+Some other offered commands, not executed and investigated further were:
+----
+git diff src/location.py
+
+git fetch
+git branch -a -v
+
+git branch -r
+
 ----

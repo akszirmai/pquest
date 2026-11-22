@@ -1,4 +1,8 @@
 import json
+from pickletools import float8
+from posix import fsync
+import numpy as np
+
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,8 +21,20 @@ class Point:
     x: float
     y: float
 
-class Location:
+class Camera:
+    def __init__(self, name: str, c_lens: float, c_sens_wid: float, c_resx: int, c_resy: int, view_matrix: list[list[float]]) -> None:
+        self.name = name
+        self.view_matrix : np.typing.NDArray = np.array(view_matrix, dtype=float)         # converts the nested list into a matrix object of NumPy.
+        self.fx: float = c_lens / c_sens_wid * c_resx
+        self.fy: float = self.fx                                                          # and not: c_lens / c_sens_wid * c_resy
+        self.cx: float = c_resx / 2
+        self.cy: float = c_resy / 2
+        self.intrinsic_matrix: np.typing.NDArray = np.array([[self.fx, 0, self.cx], [0, self.fy, self.cy], [0, 0, 1]])
+        print(f"View matrix of the camera: {self.view_matrix} \nand the intrinsic matrix: {self.intrinsic_matrix}")
 
+#------------------------------------------
+
+class Location:
     def __init__(self, id: int, name: str, loc_img_path: str):
         self.id = id
         self.name = name
@@ -27,9 +43,8 @@ class Location:
         self.imagerect : Rect
         self.cp_scr : list[tuple[int, int]]
         self.corners : list[Point] = []
-
+        self.camera : Camera
         self.set_corner_points()
-
 
     def load_image(self, img_file: str) -> int:
         try:
@@ -53,8 +68,23 @@ class Location:
         self.corners.append(UL)
 
 
+    def set_camera(self, camera: Camera):
+        self.camera = camera
+
     def set_corner_points(self):
         self.cp_scr = [(98, 855), (1846, 751), (1576, 410), (221, 472)]
+
+    def project_point_to_screen(self, x, y, z):
+        world_point = np.array([x, y, z, 1])
+        camera_point = np.matmul(self.camera.view_matrix, world_point)
+#        proj_point = np.array([camera_point[0] / camera_point[2], camera_point[1] / camera_point[2], 1])
+#        screen_point = np.matmul(self.camera.intrinsic_matrix, proj_point)
+#
+        Xc, Yc, Zc, _ = camera_point
+
+        screen_point = (self.camera.cx - self.camera.fx * Xc / Zc, self.camera.cy + self.camera.fy * Yc / Zc)
+
+        return {"camera": camera_point, "screen": screen_point}
 
 
     def draw(self, screen : pygame.Surface) -> None:
@@ -113,6 +143,32 @@ class World:
             if cp_LL == None or cp_LR == None or cp_UR == None or cp_UL == None:
                 raise ValueError("At least one corner point value is missing")
             location.set_corners(cp_LL, cp_LR, cp_UR, cp_UL)
+
+            if "camera" in loc_data:
+                camera_data = loc_data["camera"]
+                c_name = camera_data["name"]
+                c_lens = camera_data["lens"]
+                c_sens_wid = camera_data["sensor_width"]
+                c_resx = camera_data["resolution_x"]
+                c_resy = camera_data["resolution_y"]
+                try:
+                    view_matrix: list[list[float]] = []
+                    view_matrix = camera_data["view_matrix"]
+                    if len(view_matrix) != 4:
+                        raise ValueError(f"View matrix has to have 4 rows, not {len(view_matrix)}")
+                    for row in range(4):
+                        row_data = view_matrix[row]
+                        if len(row_data) != 4:
+                            raise ValueError(f"Each row of view matrix has to have 4 entries, not {len(row_data)} as in row {row + 1}") # rows when mentioned are counted from 1
+                    print(f"Raw data: {c_name}, {c_lens}, {c_sens_wid}, {c_resx}, {c_resy}, {view_matrix} ")
+                    camera = Camera(c_name, c_lens, c_sens_wid, c_resx, c_resy, view_matrix)
+                    location.set_camera(camera)
+
+#                    print(view_matrix)
+                except Exception as ex:
+                    raise ValueError(f"Camera matrix data is invalid: {type(ex).__name__} error occured with message: {ex.args}")
+            else:
+                print(f"Camera data for {loc_name} was not found")
 
 
     def load_world(self):
