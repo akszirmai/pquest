@@ -1,11 +1,11 @@
 import json
+from dataclasses import dataclass
 from pickletools import float8
 from posix import fsync
-import numpy as np
-
-from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+import numpy.typing as npt
 import pygame
 from pygame.rect import Rect
 
@@ -24,13 +24,13 @@ class Point:
 class Camera:
     def __init__(self, name: str, c_lens: float, c_sens_wid: float, c_resx: int, c_resy: int, view_matrix: list[list[float]]) -> None:
         self.name = name
-        self.view_matrix : np.typing.NDArray = np.array(view_matrix, dtype=float)         # converts the nested list into a matrix object of NumPy.
+        self.view_matrix : npt.NDArray[np.float64] = np.array(view_matrix, dtype=float)         # converts the nested list into a matrix object of NumPy. Typehint must specify the datatype of the array entries, otherwise the linter marks this line as an error.
         self.fx: float = c_lens / c_sens_wid * c_resx
         self.fy: float = self.fx                                                          # and not: c_lens / c_sens_wid * c_resy
         self.cx: float = c_resx / 2
         self.cy: float = c_resy / 2
-        self.intrinsic_matrix: np.typing.NDArray = np.array([[self.fx, 0, self.cx], [0, self.fy, self.cy], [0, 0, 1]])
-        print(f"View matrix of the camera: {self.view_matrix} \nand the intrinsic matrix: {self.intrinsic_matrix}")
+#        self.intrinsic_matrix: np.typing.NDArray = np.array([[self.fx, 0, self.cx], [0, self.fy, self.cy], [0, 0, 1]])
+#        print(f"View matrix of the camera: {self.view_matrix} \nand the intrinsic matrix: {self.intrinsic_matrix}")
 
 #------------------------------------------
 
@@ -45,6 +45,11 @@ class Location:
         self.corners : list[Point] = []
         self.camera : Camera
         self.set_corner_points()
+        self.minx = 10000
+        self.maxx = -10000
+        self.miny = 10000
+        self.maxy = -10000
+
 
     def load_image(self, img_file: str) -> int:
         try:
@@ -66,6 +71,12 @@ class Location:
         self.corners.append(LR)
         self.corners.append(UR)
         self.corners.append(UL)
+        corner: Point
+        for corner in self.corners:
+            self.maxx = max(self.maxx, corner.x)
+            self.minx = min(self.minx, corner.x)
+            self.maxy = max(self.maxy, corner.y)
+            self.miny = min(self.miny, corner.y)
 
 
     def set_camera(self, camera: Camera):
@@ -74,16 +85,11 @@ class Location:
     def set_corner_points(self):
         self.cp_scr = [(98, 855), (1846, 751), (1576, 410), (221, 472)]
 
-    def project_point_to_screen(self, x, y, z):
+    def project_point_to_screen(self, x, y, z) -> dict[str, tuple[float]]:
         world_point = np.array([x, y, z, 1])
         camera_point = np.matmul(self.camera.view_matrix, world_point)
-#        proj_point = np.array([camera_point[0] / camera_point[2], camera_point[1] / camera_point[2], 1])
-#        screen_point = np.matmul(self.camera.intrinsic_matrix, proj_point)
-#
         Xc, Yc, Zc, _ = camera_point
-
-        screen_point = (self.camera.cx - self.camera.fx * Xc / Zc, self.camera.cy + self.camera.fy * Yc / Zc)
-
+        screen_point: tuple[float] = (self.camera.cx - self.camera.fx * Xc / Zc, self.camera.cy + self.camera.fy * Yc / Zc)
         return {"camera": camera_point, "screen": screen_point}
 
 
@@ -160,11 +166,9 @@ class World:
                         row_data = view_matrix[row]
                         if len(row_data) != 4:
                             raise ValueError(f"Each row of view matrix has to have 4 entries, not {len(row_data)} as in row {row + 1}") # rows when mentioned are counted from 1
-                    print(f"Raw data: {c_name}, {c_lens}, {c_sens_wid}, {c_resx}, {c_resy}, {view_matrix} ")
+#                    print(f"Raw data: {c_name}, {c_lens}, {c_sens_wid}, {c_resx}, {c_resy}, {view_matrix} ")
                     camera = Camera(c_name, c_lens, c_sens_wid, c_resx, c_resy, view_matrix)
                     location.set_camera(camera)
-
-#                    print(view_matrix)
                 except Exception as ex:
                     raise ValueError(f"Camera matrix data is invalid: {type(ex).__name__} error occured with message: {ex.args}")
             else:

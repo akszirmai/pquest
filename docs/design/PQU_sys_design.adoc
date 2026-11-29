@@ -57,96 +57,68 @@ The following objects are in the Game descriptor file
 * objects at the locations
 * NPC-s at the locations
 
-[source,json]
-----
-{
-  "locations": [
-    {
-      "ID": 1,
-      "name": "Entranceway",
-      "corners" {
-        "LL": {
-          "x": -20,
-          "y": -10
-        },
-        "LR": {
-          "x": -20,
-          "y": -10
-        },
-        "UR": {
-          "x": -20,
-          "y": 10
-        },
-        "UL": {
-          "x": -20,
-          "y": 10
-        }
-      },
-      "image name": "Location_1.png",
-      "exits": [
-        {
-          "exit_no": 1,
-          "corners" {
-            "LL": {
-              "x": -20,
-              "y": -10
-            },
-            "LR": {
-              "x": -20,
-              "y": -10
-            },
-            "UR": {
-              "x": -20,
-              "y": 10
-            },
-            "UL": {
-              "x": -20,
-              "y": 10
-            }
-        }
-      ],
+Since the individual locations may have different dimensions (size and shape) and they should all be rendered to the same screen, there are two options:
 
-    },
-    {
-    "ID": 1,
-    "name": "Entranceway",
-    .
-    .
-    .
-    }
+* Each locations fills the available screen space, meaning that they are scaled up, consequently  the player character will have to displayed in scaled-up size also.
+* All of them have the same scale (that is they are rendered from the same distance). Meaning that their size on the screen may be different, but the distances, and the size of the player character are uniformly the same on them.
 
-    }
-  ],
+In the first case each location must have its own camera, with possibly different viewpoint and view angles, in the second case the camera position is fixed. For this program the first approach is used. Since we will use different viewpoints, there is no need to represent each location centered around the origin of the coordinate system. So, there will be one single world-coordinate system and each location will be placed into it at its normal position without overlapping.
 
-  "gateways": [
-    {
-      "loc1_ID": 1,
-      "loc2_ID" : 2,
-      "transition type": null
-    },
-    {
-      "loc1_ID": 1,
-      "loc2_ID" : 2,
-      "transition type": null
-    }
-  ]
-}
-----
 
 *display location* +
-The locations are static 3D images, designed and rendered by Blender. They are shown from slightly above and tilted, therefore room edges are not simply horizontal or vertical but a bit tiled as well. The floor, which has a rectangular shape in real word, having edges parallel with the coordinate axes, is a rendered to a quadrilateral, whose opposing edges are not even parallel to each other.
+The locations are static 3D images, designed and rendered by Blender. They are shown from slightly above and tilted, therefore room edges are not simply horizontal or vertical but a bit tiled as well. The floor, which has a rectangular shape in real word, having edges parallel with the coordinate axes, is a rendered to a quadrilateral, whose opposing edges are not even parallel to each other. As discussed above, for each location a different camera position will be used.
 
-Then, the problem is the following:
-Let the 3D coordinates of the room's floor be: stem:[(x_1, y_1, 0), (x_2, y_1, 0), (x_2, y_2, 0), \text{and} \quad (x_1, y_2, 0)]
-and let the rendered 2D coordinates of these points to the screen be: +
+When displaying or moving arounnd the player character and any other object at the locations, their world-coordinates will be used. So, the following coordinate transformations must be carried out:
 [stem]
 ++++
-(f_{x_1}, f_{y_1}), (f_{x_2}, f_{y_2}), (f_{x_3}, f_{y_3}), \quad \text{and} \quad (f_{x_4}, f_{y_4})
+    \text{3D World coordinates} \xrightarrow{\text{transformation}} \text{3D Camera coordinates} \xrightarrow{\text{projection}} \text{2D Centered image coordinates} \xrightarrow{\text{center adjustment}} \text{2D Screen coordinates}
 ++++
-It is known (*source*), that the mapping of the 3D points to the 2D screen is a projectile transformation, and let this transformation, in case of the points lying on the floor, denoted by: +
+
+The first transformation is a coordinate transformation in 3D space, the second one is a projection to the 2D camera sensor plane, and the third one is a shift to move the centerpoint of the camera to the midpoint of the image (since image's (0,0) point is the upper left corner of the image)
+
+The first transformation  can expressed by a matrix multiplication. The entries of the transformation matrix may de deducted from the positions of the 4 corners in word coordinates and in camera coordinates by solving a set of linear equations, but fortunately the "view matrix", together with other camera parameters (see their meaning later) can be exported from Blender into a JSON file (see Appenndix).
+
+The view matrix is a 4x4 matrix. The whole computation uses 4D homogeneous coordinates, that is for example vectors of the form stem:[(x, y, y, 1)], since it makes possible to handle translations with matrix multiplications and not only rotations and scaling. In our case it will not have real significance. A typical view matrix is
 [stem]
 ++++
-T_{floor}: (x, y)\to (s_x, s_y)
+A_{transform} =
+\begin{bmatrix}
+0.1109 &	0.9938 & 0.0000 & -0.0346 \\
+-0.4425 & 0.0494 & 0.8954 & -0.3016 \\
+0.8899 & -0.0993 & 0.4453 & -13.9045 \\
+0.0000 & 0.0000 & 0.0000 & 1.0000 \\
+\end{bmatrix}
+++++
+And now, the camera coordinates are obtained by:
+[stem]
+++++
+\begin{bmatrix}
+x_{cam} \\
+y_{cam} \\
+z_{cam} \\
+1
+\end{bmatrix} =
+A_{transform}\:
+\begin{bmatrix}
+x_{world} \\
+y_{world} \\
+z_{world} \\
+1
+\end{bmatrix}
+++++
+
+After this transformation, the camera coordinates need to be projected onto the screen. The points directly in front of the camera will be mapped to the midpoint of the screen, given be the stem:[(\frac{resolution_x}{2}, \frac{resolution_y}{2}], where the resolution data is exported from Blender with the above script. Practically, the resolution is the dimension of the rendered bitmap. The projection is a transformation, which produces a 2D screen-point from the 3D camera coordinates the following way:
+[stem]
+++++
+(x_{proj}, y_{proj}) = (scaling_x \frac{x_{world}}{z_{world}}, scaling_y \frac{y_{world}}{z_{world}})
+++++
+Where the two scaling parameters are derived from the camera lens focus and the virtual sensor size in Blender, as stem:[scaling_x = focus length / sensor width].
+From practical reasons, the vertical scaling is the same as the horizontal one.
+
+So, the final adjustment is (the signs are different, due to the pygame image mapping, where the (0,0) coordinate corresponds to the top-left corner of an image)
+[stem]
+++++
+(x_{scr}, y_{scr}) = (\frac{resolution_x}{2} - x_{proj}, \frac{resolution_y}{2} + y_{proj})
 ++++
 
 
@@ -172,3 +144,115 @@ command needs to be run to activate the virtual environment. The developed progr
 ----
 uv run main.py
 ----
+
+=== Character display design decisions
+
+The player character is a bitmap which is a rendered image from Blender, with the 3D object resting on the stem:[(0, 0, 0)] point. But if the rendered point of the origin is stem:[(x0_{scr}, y0_{scr}] then the rendered image of this 3D object overlaps a bit below this screen coordinate, since the object has a non-zero extent to both x and y directions. Similarly, if the height is `h`, then the bitmap overlaps a bit above the rendered image of stem:[(0, 0, h)]. To make the life a bit easier, suppose that the bottom and top overlaps are the same, and calculate them before the first drawing of the image in the room, and later do a proportinal calculation to determine the values.
+
+The player and possibly other characters may be preset at the various locations, and it is a question, whether the player should have a location or the location should have the player.
+In terms of code, this disctiontion have consequences of which object should store reference to the other, where should be certain calculations and which should be the calling sequeces.
+
+If the player has the location
+In this case, the player has an propery `curr_location : Location`, and whenever the player is displayed, the `self.curr_location.project_point_to_screen(self.x, self.y, 0)` should be called, where self.x and self.y are the room coordinates of the character.
+There is also a function needed
+
+
+
+== Appendix
+
+=== World descriptor JSON
+
+The JSON file with the following structure describes the world and its objects at the beginning of the game:
+
+[source,json]
+----
+{
+  "locations": [
+    {
+      "ID": 1,
+      "name": "Entranceway",
+      "corners" {
+        "LL": {"x": -20, "y": -10},
+        "LR": {"x": -20, "y": -10},
+        "UR": {"x": -20, "y": 10},
+        "UL": {"x": -20, "y": 10}
+      },
+      "image name": "Location_1.png",
+      "exits": [
+        {
+          "exit_no": 1,
+          "corners" {
+            "LL": {"x": -20, "y": -10},
+            "LR": {"x": -20, "y": -10},
+            "UR": {"x": -20, "y": 10},
+            "UL": {"x": -20, "y": 10}
+        }
+      ],
+    },
+    {
+    "ID": 2,
+    "name": "Living room",
+    .
+    .
+    }
+  ],
+
+  "gateways": [
+    {
+      "loc1_ID": 1,
+      "loc2_ID" : 2,
+      "transition type": null
+    },
+    {
+      "loc1_ID": 1,
+      "loc2_ID" : 2,
+      "transition type": null
+    }
+  ]
+}
+----
+
+=== Python script to export camera parameters from Blender
+
+The following script exports the camera settings, possibly needs adjustment for each individual camera. The exported JSON structures will be inserted location by location into the previously shown World-descriptor JSON.
+
+----
+import bpy
+import json
+import os
+
+scene = bpy.context.scene
+cam = scene.camera
+bl_file_part = bpy.path.abspath("//")
+filename = os.path.join(bl_file_part, "camera.json")
+
+data = {
+    "name": cam.name,
+    "lens": cam.data.lens,
+    "sensor_width": cam.data.sensor_width,
+    "resolution_x": scene.render.resolution_x,
+    "resolution_y": scene.render.resolution_y,
+    "view_matrix": [
+        list(row)
+        for row in cam.matrix_world.inverted()
+    ]
+}
+
+with open(filename, "w") as f:
+    json.dump(data, f, indent=4)
+----
+
+== Deleted, by maybe useful later
+
+Then, the problem is the following:
+Let the 3D coordinates of the room's floor be: stem:[(x_1, y_1, 0), (x_2, y_1, 0), (x_2, y_2, 0), \text{and} \quad (x_1, y_2, 0)]
+and let the rendered 2D coordinates of these points to the screen be: +
+[stem]
+++++
+(f_{x_1}, f_{y_1}), (f_{x_2}, f_{y_2}), (f_{x_3}, f_{y_3}), \quad \text{and} \quad (f_{x_4}, f_{y_4})
+++++
+It is known (*source*), that the mapping of the 3D points to the 2D screen is a projectile transformation, and let this transformation, in case of the points lying on the floor, denoted by: +
+[stem]
+++++
+T_{floor}: (x, y)\to (s_x, s_y)
+++++
